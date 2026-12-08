@@ -25,8 +25,8 @@ Personal website and portfolio for Florian Pellet, aka [@sheraff](https://github
 
 ## Requirements
 
-- Node `26.3.1` or compatible with this repo's direct TypeScript execution
-- pnpm `11.7.0`
+- Node `26.14.0` or compatible with this repo's direct TypeScript execution
+- pnpm `12.26.0`
 - Git
 - A GitHub token for GitHub-backed endpoints: set `GITHUB_TOKEN` or `GH_TOKEN`
 - Google Chrome for `resume:pdf` and OpenGraph image generation
