@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import path from "node:path";
 import { publicLog } from "./public-logs.ts";
-import { registerShutdownManager } from "./utils/shutdown.ts";
+import { registerShutdownManager, shutdownWithError } from "./utils/shutdown.ts";
+import { expectServer, listen } from "./health.ts";
 
 const parsed = parseArgs({
 	options: {
@@ -33,6 +34,23 @@ const portSchema = v.pipe(v.string(), v.toNumber(), v.number(), v.integer());
 const shutdownRoot = registerShutdownManager();
 
 const webPort = v.safeParse(portSchema, parsed.values.port ?? process.env.PORT);
+const fingerPort = v.safeParse(portSchema, parsed.values.finger);
+const sshPort = v.safeParse(portSchema, parsed.values.ssh);
+const gitPort = v.safeParse(portSchema, parsed.values.git);
+
+// /api/health answers "ok" only once all of these listen.
+if (webPort.success) expectServer("web");
+if (fingerPort.success) expectServer("finger");
+if (sshPort.success) expectServer("ssh");
+if (gitPort.success) expectServer("git");
+
+function onListenError(name: string, port: number) {
+	return (error: Error) => {
+		publicLog(`[root] ${name} server could not start`);
+		shutdownWithError(`${name} server could not listen on :${port}: ${error.message}`);
+	};
+}
+
 if (webPort.success) {
 	const port = webPort.output;
 	const { createDatabase } = await import("./database/index.ts");
@@ -55,48 +73,49 @@ if (webPort.success) {
 	});
 	const server = await createWebServer(isDev, serverDir, database.db, databaseScope);
 	if (server) {
-		server.listen(port, () => {
+		server.once("listening", () => {
 			console.log(`http://localhost:${port}`);
 		});
+		listen("web", server, port, onListenError("web", port));
 		publicLog("[root] http server started");
 	}
 }
 
-const fingerPort = v.safeParse(portSchema, parsed.values.finger);
 if (fingerPort.success) {
 	const port = fingerPort.output;
 	const { createFingerServer } = await import("./finger.ts");
 	const server = createFingerServer(shutdownRoot);
 	if (server) {
-		server.listen(port, () => {
+		server.once("listening", () => {
 			console.log(`Finger server listening on :${port}`);
 		});
+		listen("finger", server, port, onListenError("finger", port));
 		publicLog("[root] finger server started");
 	}
 }
 
-const sshPort = v.safeParse(portSchema, parsed.values.ssh);
 if (sshPort.success) {
 	const port = sshPort.output;
 	const { createSshServer } = await import("./ssh.ts");
 	const server = createSshServer(isDev, shutdownRoot);
 	if (server) {
-		server.listen(port, () => {
+		server.once("listening", () => {
 			console.log(`SSH server listening on :${port}`);
 		});
+		listen("ssh", server, port, onListenError("ssh", port));
 		publicLog("[root] ssh server started");
 	}
 }
 
-const gitPort = v.safeParse(portSchema, parsed.values.git);
 if (gitPort.success) {
 	const port = gitPort.output;
 	const { createGitServer } = await import("./git.ts");
 	const server = createGitServer(shutdownRoot);
 	if (server) {
-		server.listen(port, () => {
+		server.once("listening", () => {
 			console.log(`Git server listening on :${port}`);
 		});
+		listen("git", server, port, onListenError("git", port));
 		publicLog("[root] git server started");
 	}
 }

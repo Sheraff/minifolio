@@ -107,6 +107,10 @@ export function createFingerServer(parentScope: ShutdownScope) {
 		})
 	})
 	server.maxConnections = 5
+	server.on('error', (error) => {
+		publicLog(`[WARN] finger server error`);
+		console.warn('[finger]', error)
+	})
 	server.once('close', () => scope.done())
 	return server
 }
