@@ -89,6 +89,22 @@ GitHub snapshots and query windows are stored in SQLite. The default database is
 startup runs the migrations in `drizzle/`, so deployments must include that
 directory alongside `dist/`.
 
+### Container image
+
+Every push to `main` builds `ghcr.io/sheraff/minifolio:main` from the
+`Dockerfile` (`.github/workflows/image.yml`). The image runs the server as the
+`node` user on ports 3000 (HTTP), 2222 (SSH), 7979 (finger) and 9418 (git), and
+works with a read-only root filesystem. It needs:
+
+- `/state` writable, for the SQLite database (`MINIFOLIO_DATABASE_PATH` is set
+  to `/state/production.sqlite`);
+- `/app/logs` writable, for the public log saved at shutdown;
+- a writable `/tmp`, where the prerendered home page is kept;
+- `/app/.env` with `GITHUB_TOKEN`, and `/app/.ssh_host_ed25519_key`, readable
+  by `node`.
+
+The health route for a container health check is `/api/health`.
+
 ## HTTP Routes
 
 - `/` serves the portfolio app.
