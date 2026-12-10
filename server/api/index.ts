@@ -2,7 +2,7 @@ import { Context, Hono } from "hono";
 import { fetchTanstackArticles } from "./articles.ts";
 import { fetchLabProjects } from "./projects.ts";
 import { publicLog } from "#server/public-logs.ts";
-import { healthStatus } from "#server/health.ts";
+import { isHealthy, notListening } from "#server/health.ts";
 import type { GitHubService } from "../github/types.ts";
 
 async function respond(
@@ -26,15 +26,17 @@ async function respond(
 	}
 }
 
+const HEALTHY = { ok: true } as const;
+
 export function api(github: GitHubService) {
 	const app = new Hono();
 
 	// 503 until every server this process started (web, SSH, finger, git)
 	// listens. Asked by the container's health check.
 	app.get("/health", (c) => {
-		const status = healthStatus();
 		c.header("Cache-Control", "no-store");
-		return c.json(status, status.ok ? 200 : 503);
+		if (isHealthy()) return c.json(HEALTHY);
+		return c.json({ ok: false, notListening: notListening() }, 503);
 	});
 
 	app.get("/projects", async (c) =>

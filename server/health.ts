@@ -1,8 +1,15 @@
 // Which of the servers started by this process are listening, for /api/health.
 //
-// Every server the process was asked to start is expected up front, before any
-// of them listens: otherwise the health route could answer "ok" while a server
-// that starts later is not yet in the list.
+// Two bit masks: the servers this process was asked to start, and those that
+// listen. Every server is expected up front, before any of them listens:
+// otherwise the health route could answer "ok" while a server that starts
+// later is not counted yet.
+
+const BITS = { web: 1, finger: 2, ssh: 4, git: 8 } as const;
+export type ServerName = keyof typeof BITS;
+
+let expected = 0;
+let listening = 0;
 
 type Listener = {
 	listen(port: number): unknown;
@@ -10,10 +17,8 @@ type Listener = {
 	once(event: "listening" | "close", listener: () => void): unknown;
 };
 
-const servers = new Map<string, boolean>();
-
-export function expectServer(name: string) {
-	servers.set(name, false);
+export function expectServer(name: ServerName) {
+	expected |= BITS[name];
 }
 
 /**
@@ -24,33 +29,37 @@ export function expectServer(name: string) {
  * to the server's own handlers.
  */
 export function listen(
-	name: string,
+	name: ServerName,
 	server: Listener,
 	port: number,
 	onFatal: (error: Error) => void,
 ) {
-	servers.set(name, false);
-	let listening = false;
+	const bit = BITS[name];
+	expected |= bit;
 	server.on("error", (error) => {
-		if (!listening) onFatal(error);
+		if (!(listening & bit)) onFatal(error);
 	});
 	server.once("listening", () => {
-		listening = true;
-		servers.set(name, true);
+		listening |= bit;
 	});
 	server.once("close", () => {
-		servers.set(name, false);
+		listening &= ~bit;
 	});
 	server.listen(port);
 }
 
-export function healthStatus() {
-	const status = Object.fromEntries(servers);
-	const ok = Object.values(status).every(Boolean);
-	return { ok, servers: status };
+export function isHealthy() {
+	return listening === expected;
+}
+
+/** The expected servers that do not listen, for the answer when unhealthy. */
+export function notListening() {
+	const missing = expected & ~listening;
+	return (Object.keys(BITS) as ServerName[]).filter((name) => missing & BITS[name]);
 }
 
 /** For tests only. */
 export function resetHealth() {
-	servers.clear();
+	expected = 0;
+	listening = 0;
 }
