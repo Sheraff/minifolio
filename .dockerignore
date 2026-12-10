@@ -1,0 +1,24 @@
+# What the image build does not get to see. Everything it needs comes from
+# the tracked files; .git stays in, because the build reads `git log`.
+
+# Made again inside the build.
+node_modules
+dist
+
+# Written by a running server.
+logs
+*.log
+
+# Secrets: they reach a container when it starts, never through the image.
+.ssh*
+.env*
+ecosystem.config.*
+
+# Tools and editors.
+.claude
+.playwright-cli
+.playwright-mcp
+.vscode
+.idea
+.DS_Store
+*.local
