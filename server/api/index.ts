@@ -12,6 +12,9 @@ const CACHE_FOR_AN_HOUR = "public, max-age=3600";
  * Answers the JSON that `load` returns, cached for an hour. When `load` fails,
  * answers `errorMessage` with a 502, not cached. A HEAD request does not load
  * anything.
+ *
+ * TODO: write it with `defineHandler()` from `hono/handler` once that is no
+ * longer experimental (https://github.com/Sheraff/minifolio/issues/18).
  */
 function cachedJson(
 	load: () => Promise<unknown>,

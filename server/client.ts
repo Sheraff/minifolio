@@ -82,7 +82,9 @@ export function client(
 	app.get("/og.png", ogImage(clientDistDir))
 
 	// Built scripts and styles have a hash in their name: they never change.
-	// (Set after `next()`: a header set in `serveStatic`'s `onFound` is lost.)
+	// Set after `next()` rather than in `serveStatic`'s `onFound`: a header set
+	// there is lost with `app.request()` before a server exists, see
+	// https://github.com/Sheraff/minifolio/issues/19
 	app.use("/assets/*", async (c, next) => {
 		await next()
 		if (c.res.ok && /\.(?:js|css)$/.test(c.req.path)) {
