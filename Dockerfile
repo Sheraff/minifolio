@@ -42,6 +42,10 @@ COPY drizzle ./drizzle
 COPY fs ./fs
 # The built site and server, and the repository served for cloning.
 COPY --from=build /app/dist ./dist
+# While it runs, the server renders the home page and saves it as
+# dist/client/index.html. Nothing under /app can be written to in the
+# container, so that one file is a link into /tmp, which can.
+RUN ln -sf /tmp/index.html dist/client/index.html
 
 USER node
 # Web, SSH, finger, git. These are the ports inside the container; which ports
