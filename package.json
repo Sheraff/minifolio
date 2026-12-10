@@ -27,7 +27,7 @@
 		"@hono/standard-validator": "0.4.1",
 		"drizzle-orm": "1.0.0-rc.6",
 		"fast-xml-parser": "5.12.1",
-		"hono": "4.13.23",
+		"hono": "5.0.0",
 		"just-bash": "3.6.2",
 		"solid-js": "1.9.20",
 		"ssh2": "1.17.0",

@@ -1,6 +1,7 @@
-import { SSEStreamingApi, streamSSE } from "hono/streaming";
+import { type SSEStreamingApi, streamSSE } from "hono/streaming";
+import { accepts } from "hono/accepts";
 import { sValidator } from "@hono/standard-validator";
-import { Context, Hono } from "hono";
+import type { Context } from "hono";
 import * as v from "valibot";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { hash, randomBytes } from "node:crypto";
@@ -15,6 +16,7 @@ import { simpleUserAgent } from "./utils/simple-ua.ts";
 import type { ShutdownScope } from "./utils/shutdown.ts";
 import { isIP } from "node:net";
 import { dirname, resolve } from "node:path";
+import { factory, type AppEnv } from "./factory.ts";
 
 let initialized = false;
 
@@ -60,7 +62,7 @@ function wakeStreams() {
 }
 
 export function publicLogBroadcast(parentScope: ShutdownScope) {
-	const app = new Hono();
+	const app = factory.createApp();
 	initialized = true;
 	history.push("--init--");
 	const scope = parentScope.child("sse log streams", {
@@ -101,13 +103,15 @@ export function publicLogBroadcast(parentScope: ShutdownScope) {
 
 	app.get("/", (c) => {
 		const snapshot = history.snapshot();
-		const accept = c.req.header("Accept") ?? "";
 		c.header("Vary", "Accept");
 		c.header("Cache-Control", "no-store");
 
-		if (accept.includes("application/json")) {
-			return c.json(snapshot);
-		}
+		const type = accepts(c, {
+			header: "Accept",
+			supports: ["text/plain", "application/json"],
+			default: "text/plain",
+		});
+		if (type === "application/json") return c.json(snapshot);
 
 		let id = snapshot.firstId;
 		let txt = "";
@@ -212,7 +216,7 @@ function abortPromiseFromStream(stream: SSEStreamingApi): Promise<void> {
 	});
 }
 
-function getClientAddress(c: Context) {
+function getClientAddress(c: Context<AppEnv>) {
 	const forwardedFor = c.req.header("x-forwarded-for");
 	const forwardedAddress = forwardedFor?.split(",", 1)[0]?.trim();
 

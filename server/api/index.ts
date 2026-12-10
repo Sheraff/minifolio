@@ -1,35 +1,47 @@
-import { Context, Hono } from "hono";
+import type { Handler } from "hono";
 import { fetchTanstackArticles } from "./articles.ts";
 import { fetchLabProjects } from "./projects.ts";
 import { publicLog } from "#server/public-logs.ts";
 import { isHealthy, notListening } from "#server/health.ts";
+import { factory, type AppEnv } from "#server/factory.ts";
 import type { GitHubService } from "../github/types.ts";
 
-async function respond(
-	c: Context,
-	fetcher: () => Promise<unknown>,
+const CACHE_FOR_AN_HOUR = "public, max-age=3600";
+
+/**
+ * Answers the JSON that `load` returns, cached for an hour. When `load` fails,
+ * answers `errorMessage` with a 502, not cached. A HEAD request does not load
+ * anything.
+ *
+ * TODO: write it with `defineHandler()` from `hono/handler` once that is no
+ * longer experimental (https://github.com/Sheraff/minifolio/issues/18).
+ */
+function cachedJson(
+	load: () => Promise<unknown>,
 	errorMessage: string,
-) {
-	if (c.req.method === "HEAD") {
-		c.header("Cache-Control", "public, max-age=3600");
-		return new Response(null, c.res);
-	}
-	try {
-		const data = await fetcher();
-		c.header("Cache-Control", "public, max-age=3600");
-		return c.json(data);
-	} catch (error) {
-		console.error(error);
-		publicLog("[api] unknown error")
-		c.header("Cache-Control", "no-store");
-		return c.json({ error: errorMessage }, 502);
-	}
+): Handler<AppEnv> {
+	return async (c) => {
+		if (c.req.method === "HEAD") {
+			c.header("Cache-Control", CACHE_FOR_AN_HOUR);
+			return c.body(null);
+		}
+		try {
+			const data = await load();
+			c.header("Cache-Control", CACHE_FOR_AN_HOUR);
+			return c.json(data);
+		} catch (error) {
+			console.error(error);
+			publicLog("[api] unknown error");
+			c.header("Cache-Control", "no-store");
+			return c.json({ error: errorMessage }, 502);
+		}
+	};
 }
 
 const HEALTHY = { ok: true } as const;
 
 export function api(github: GitHubService) {
-	const app = new Hono();
+	const app = factory.createApp();
 
 	// 503 until every server this process started (web, SSH, finger, git)
 	// listens. Asked by the container's health check.
@@ -39,30 +51,30 @@ export function api(github: GitHubService) {
 		return c.json({ ok: false, notListening: notListening() }, 503);
 	});
 
-	app.get("/projects", async (c) =>
-		respond(c, fetchLabProjects, "Unable to load projects"),
+	app.get(
+		"/projects",
+		cachedJson(fetchLabProjects, "Unable to load projects"),
 	);
-	app.get("/github/contributions", async (c) =>
-		respond(
-			c,
-			github.getContributions,
-			"Unable to load GitHub contributions",
-		),
+	app.get(
+		"/github/contributions",
+		cachedJson(github.getContributions, "Unable to load GitHub contributions"),
 	);
-	app.get("/github/repositories", async (c) =>
-		respond(
-			c,
+	app.get(
+		"/github/repositories",
+		cachedJson(
 			github.getRepositories,
 			"Unable to load contributed GitHub repositories",
 		),
 	);
-	app.get("/articles/tanstack", async (c) =>
-		respond(c, fetchTanstackArticles, "Unable to load TanStack articles"),
+	app.get(
+		"/articles/tanstack",
+		cachedJson(fetchTanstackArticles, "Unable to load TanStack articles"),
 	);
 
+	// Unknown API routes end here, so they never reach the client's HTML.
 	app.get("*", (c) => {
-		publicLog("[api] 404")
-		return c.notFound()
+		publicLog("[api] 404");
+		return c.notFound();
 	});
 
 	return app;

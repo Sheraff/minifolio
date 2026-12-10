@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { factory } from "./factory.ts";
 
 function plural(value: number, unit: string) {
 	return `${value} ${unit}${value === 1 ? "" : "s"}`;
@@ -26,7 +26,7 @@ function formatUptime(seconds: number) {
 }
 
 export function uptime() {
-	const app = new Hono();
+	const app = factory.createApp();
 
 	app.get("/", (c) => {
 		c.header("Cache-Control", "no-store");

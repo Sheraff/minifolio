@@ -1,10 +1,10 @@
 import { sValidator } from "@hono/standard-validator";
-import { Hono } from "hono";
 import * as v from "valibot";
 import { publicLog } from "./public-logs.ts";
+import { factory } from "./factory.ts";
 
 export function teapot() {
-	const app = new Hono();
+	const app = factory.createApp();
 
 	const choices = ["coffee", "tea"] as const;
 

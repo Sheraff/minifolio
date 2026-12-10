@@ -1,10 +1,9 @@
-import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import path from "node:path";
 import { prerenderClientIndex } from "./prerender.ts";
-import { createMiddleware } from "hono/factory";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import { publicLog } from "./public-logs.ts";
+import { factory } from "./factory.ts";
 import type { ShutdownScope } from "./utils/shutdown.ts";
 import type { Server } from "node:http";
 import type { GitHubService } from "./github/types.ts";
@@ -76,26 +75,24 @@ export function client(
 	}
 	setImmediate(getHtml).unref()
 
-	const app = new Hono();
+	const app = factory.createApp();
 
 	app.get("/", (c) => c.html(getHtml()))
 
 	app.get("/og.png", ogImage(clientDistDir))
 
-	const clientStatic = serveStatic({ root: clientDistDir });
-	
-	const IMMUTABLE_ASSET_RE = /^\/assets\/.+\.(?:js|css)$/
-	function cacheClientAsset(requestPath: string, response: Response | void) {
-		if (IMMUTABLE_ASSET_RE.test(requestPath) && response?.headers) {
-			response.headers.set("Cache-Control", "public, max-age=31536000, immutable")
+	// Built scripts and styles have a hash in their name: they never change.
+	// Set after `next()` rather than in `serveStatic`'s `onFound`: a header set
+	// there is lost with `app.request()` before a server exists, see
+	// https://github.com/Sheraff/minifolio/issues/19
+	app.use("/assets/*", async (c, next) => {
+		await next()
+		if (c.res.ok && /\.(?:js|css)$/.test(c.req.path)) {
+			c.header("Cache-Control", "public, max-age=31536000, immutable")
 		}
-	}
+	})
 
-	app.use("*", async (c, next) => {
-		const response = await clientStatic(c, next)
-		cacheClientAsset(c.req.path, response)
-		return response
-	});
+	app.use(serveStatic({ root: clientDistDir }))
 
 	app.get("*", async (c) => {
 		if (c.req.path.includes(".")) {
@@ -125,7 +122,7 @@ export async function devClient(server: Server, parentScope: ShutdownScope) {
 		},
 	})
 
-	return createMiddleware(async (c, next) => {
+	return factory.createMiddleware(async (c, next) => {
 		if (c.req.path.startsWith("/api")) {
 			await next();
 			return;
