@@ -2,6 +2,22 @@ import { publicLog } from "#server/public-logs.ts";
 import { styleText } from "node:util";
 
 let shuttingDown = false;
+let exitCode = 0;
+let requestShutdown: ((reason: string) => void) | undefined;
+
+/**
+ * Closes everything as on SIGTERM (the public log is saved), then exits with
+ * status 1. For a failure the process cannot run without, such as a server
+ * that could not listen on its port.
+ */
+export function shutdownWithError(reason: string) {
+	exitCode = 1;
+	if (!requestShutdown) {
+		console.error(reason);
+		process.exit(1);
+	}
+	requestShutdown(reason);
+}
 export type ShutdownContext = {
 	deadline: AbortSignal;
 	childrenClosed: Promise<void>;
@@ -286,14 +302,20 @@ export function registerShutdownManager() {
 	const root = new ShutdownScope("root");
 	process.on("SIGTERM", shutdown);
 	process.on("SIGINT", shutdown);
+	requestShutdown = shutdown;
 	return root;
 
-	async function shutdown(signal: NodeJS.Signals) {
+	async function shutdown(reason: string) {
 		if (shuttingDown) return;
 		shuttingDown = true;
 		const renderer = new ShutdownTreeRenderer(root);
-		console.log(`\n${signal} received\n`);
-		publicLog(`[root] shutdown received ${signal}`);
+		if (exitCode === 0) {
+			console.log(`\n${reason} received\n`);
+			publicLog(`[root] shutdown received ${reason}`);
+		} else {
+			console.error(`\n${reason}\n`);
+			publicLog(`[root] shutdown after an error`);
+		}
 
 		const deadline = new AbortController();
 		const context: ShutdownContext = {
@@ -316,6 +338,6 @@ export function registerShutdownManager() {
 		console.log(renderer.render());
 		console.log("\nshutting down\n");
 		clearTimeout(timeout);
-		process.exit(0);
+		process.exit(exitCode);
 	}
 }
