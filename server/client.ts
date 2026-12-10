@@ -81,18 +81,17 @@ export function client(
 
 	app.get("/og.png", ogImage(clientDistDir))
 
-	// Built scripts and styles have a hash in their name: they never change.
-	// Set after `next()` rather than in `serveStatic`'s `onFound`: a header set
-	// there is lost with `app.request()` before a server exists, see
-	// https://github.com/Sheraff/minifolio/issues/19
-	app.use("/assets/*", async (c, next) => {
-		await next()
-		if (c.res.ok && /\.(?:js|css)$/.test(c.req.path)) {
-			c.header("Cache-Control", "public, max-age=31536000, immutable")
-		}
-	})
-
-	app.use(serveStatic({ root: clientDistDir }))
+	app.use(serveStatic({
+		root: clientDistDir,
+		onFound: (_path, c) => {
+			// Built scripts and styles have a hash in their name: they never change.
+			// Not applied by `app.request()` before a server exists:
+			// https://github.com/honojs/node-server/issues/437
+			if (/^\/assets\/.+\.(?:js|css)$/.test(c.req.path)) {
+				c.header("Cache-Control", "public, max-age=31536000, immutable")
+			}
+		},
+	}))
 
 	app.get("*", async (c) => {
 		if (c.req.path.includes(".")) {
