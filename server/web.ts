@@ -1,5 +1,6 @@
-import { createAdaptorServer, type HttpBindings } from "@hono/node-server";
-import { Hono } from "hono";
+import { createAdaptorServer } from "@hono/node-server";
+import { secureHeaders } from "hono/secure-headers";
+import { factory } from "./factory.ts";
 import { llms } from "./llms.ts";
 import { client, devClient } from "./client.ts";
 import { api } from "./api/index.ts";
@@ -11,6 +12,44 @@ import type { Server } from "node:http";
 import type { Database } from "./database/index.ts";
 import { createGitHubService } from "./github/service.ts";
 
+/**
+ * Security headers for production. Only the headers below are sent: the other
+ * defaults of `secureHeaders()` are turned off.
+ */
+const productionHeaders = secureHeaders({
+	contentSecurityPolicy: {
+		defaultSrc: ["'self'"],
+		baseUri: ["'self'"],
+		objectSrc: ["'none'"],
+		frameAncestors: ["'none'"],
+		formAction: ["'self'"],
+		imgSrc: ["'self'", "https:"],
+		fontSrc: ["'self'"],
+		connectSrc: ["'self'"],
+		scriptSrc: ["'self'", "'unsafe-inline'"],
+		scriptSrcAttr: ["'none'"],
+		styleSrc: ["'self'", "'unsafe-inline'"],
+	},
+	permissionsPolicy: {
+		camera: [],
+		microphone: [],
+		geolocation: [],
+		payment: [],
+	},
+	referrerPolicy: "strict-origin-when-cross-origin",
+	xContentTypeOptions: true,
+	crossOriginEmbedderPolicy: false,
+	crossOriginOpenerPolicy: false,
+	crossOriginResourcePolicy: false,
+	originAgentCluster: false,
+	strictTransportSecurity: false,
+	xDnsPrefetchControl: false,
+	xDownloadOptions: false,
+	xFrameOptions: false,
+	xPermittedCrossDomainPolicies: false,
+	xXssProtection: false,
+});
+
 export async function createWebServer(
 	isDev: boolean,
 	serverDir: string,
@@ -18,41 +57,14 @@ export async function createWebServer(
 	parentScope: ShutdownScope,
 ) {
 	const github = createGitHubService(db, parentScope);
-	const app = new Hono<{ Bindings: HttpBindings }>();
+	const app = factory.createApp();
 
-	app.use("*", async (c, next) => {
+	app.use(async (c, next) => {
 		c.header("X-Clacks-Overhead", "GNU Terry Pratchett");
 		await next();
 	});
 
-	if (!isDev) {
-		app.use("*", async (c, next) => {
-			c.header("X-Content-Type-Options", "nosniff");
-			c.header("Referrer-Policy", "strict-origin-when-cross-origin");
-			c.header(
-				"Permissions-Policy",
-				"camera=(), microphone=(), geolocation=(), payment=()",
-			);
-			c.header(
-				"Content-Security-Policy",
-				[
-					"default-src 'self'",
-					"base-uri 'self'",
-					"object-src 'none'",
-					"frame-ancestors 'none'",
-					"form-action 'self'",
-					"img-src 'self' https:",
-					"font-src 'self'",
-					"connect-src 'self'",
-					"script-src 'self' 'unsafe-inline'",
-					"script-src-attr 'none'",
-					"style-src 'self' 'unsafe-inline'",
-				].join("; "),
-			);
-
-			await next();
-		});
-	}
+	if (!isDev) app.use(productionHeaders);
 
 	// `server` type depends on whether you pass in `createServer` from 'node:http2'
 	const server = createAdaptorServer({ fetch: app.fetch }) as Server;
@@ -73,7 +85,7 @@ export async function createWebServer(
 	app.route("/events", publicLogBroadcast(scope));
 
 	if (isDev) {
-		app.use("*", await devClient(server, scope));
+		app.use(await devClient(server, scope));
 	} else {
 		app.route("/", client(serverDir, scope, github));
 	}

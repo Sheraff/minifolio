@@ -187,10 +187,10 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.11
-        version: 2.1.11(hono@4.13.23)
+        version: 2.1.11(hono@5.0.0)
       '@hono/standard-validator':
         specifier: 0.4.1
-        version: 0.4.1(@standard-schema/spec@1.1.0)(hono@4.13.23)
+        version: 0.4.1(@standard-schema/spec@1.1.0)(hono@5.0.0)
       drizzle-orm:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(sql.js@1.14.2)(valibot@1.6.0(typescript@7.0.2))
@@ -198,8 +198,8 @@ importers:
         specifier: 5.12.1
         version: 5.12.1
       hono:
-        specifier: 4.13.23
-        version: 4.13.23
+        specifier: 5.0.0
+        version: 5.0.0
       just-bash:
         specifier: 3.6.2
         version: 3.6.2
@@ -934,9 +934,9 @@ packages:
     resolution: {integrity: sha512-5TEji0gMKD9colS4Gs3zCGtabdc2T23AvDgejBIyY53F/pOz64mKLGSTHqnXjJo3wqTiX3X0gxzh6KyqLZwg9A==}
     engines: {node: '>=20.19'}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
-    engines: {node: '>=16.9.0'}
+  hono@5.0.0:
+    resolution: {integrity: sha512-+EP4+PFiq78pifh+iQKBQFkavoP37i+ZAPaV1cVdU+fpBRe25Sp1M2pwZb01Ixt5d3GL5Hndtv9V9pGHgw7hxw==}
+    engines: {node: '>=22.12.0'}
 
   html-entities@2.3.3:
     resolution: {integrity: sha512-DV5Ln36z34NNTDgnz0EWGBLZENelNAtkiFA4kyNOG2tDI6Mz1uSWiq1wAKdyjnJwyDiDO7Fa2SO1CTxPXL8VxA==}
@@ -1620,14 +1620,14 @@ snapshots:
 
   '@borewit/text-codec@0.2.2': {}
 
-  '@hono/node-server@2.1.11(hono@4.13.23)':
+  '@hono/node-server@2.1.11(hono@5.0.0)':
     dependencies:
-      hono: 4.13.23
+      hono: 5.0.0
 
-  '@hono/standard-validator@0.4.1(@standard-schema/spec@1.1.0)(hono@4.13.23)':
+  '@hono/standard-validator@0.4.1(@standard-schema/spec@1.1.0)(hono@5.0.0)':
     dependencies:
       '@standard-schema/spec': 1.1.0
-      hono: 4.13.23
+      hono: 5.0.0
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -1948,7 +1948,7 @@ snapshots:
       ipaddr.js: 2.2.0
       undici: 7.30.1
 
-  hono@4.13.23: {}
+  hono@5.0.0: {}
 
   html-entities@2.3.3: {}
 

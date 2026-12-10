@@ -1,4 +1,5 @@
-import { Hono } from 'hono'
+import { streamText } from 'hono/streaming'
+import { factory } from './factory.ts'
 import { fetchTanstackArticles } from './api/articles.ts'
 import { fetchLabProjects, type LabProject } from './api/projects.ts'
 import { publicLog } from './public-logs.ts'
@@ -9,7 +10,6 @@ import type {
   GitHubService,
 } from './github/types.ts'
 
-const encoder = new TextEncoder()
 const siteUrl = 'https://florianpellet.com'
 const siteHost = new URL(siteUrl).hostname
 const labsUrl = 'https://sheraff.github.io'
@@ -144,10 +144,15 @@ function createSectionPromise<T>(
     })
 }
 
-async function streamLlmsTxt(github: GitHubService) {
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      controller.enqueue(encoder.encode(buildIntroSection()))
+export function llms(github: GitHubService) {
+  const app = factory.createApp()
+  app.get('/llms.txt', (c) => {
+    publicLog(`[llm] crawling from ${simpleBotAgent(c.req.header('User-Agent'))}`)
+    c.header('Cache-Control', 'public, max-age=3600')
+
+    // The intro is sent right away, then each section as soon as its data loads.
+    return streamText(c, async (stream) => {
+      await stream.write(buildIntroSection())
 
       const pending = new Map<string, Promise<SectionResult>>([
         ['contributions', createSectionPromise('contributions', github.getContributions(), buildContributionsSection)],
@@ -159,32 +164,8 @@ async function streamLlmsTxt(github: GitHubService) {
       while (pending.size > 0) {
         const { key, chunk } = await Promise.race(pending.values())
         pending.delete(key)
-
-        if (chunk.length > 0) {
-          controller.enqueue(encoder.encode(chunk))
-        }
+        if (chunk.length > 0) await stream.write(chunk)
       }
-
-      controller.close()
-    },
-    cancel() {
-      return undefined
-    },
-  })
-
-  return stream
-}
-
-export function llms(github: GitHubService) {
-  const app = new Hono()
-  app.get('/llms.txt', async (c) => {
-    publicLog(`[llm] crawling from ${simpleBotAgent(c.req.header('User-Agent'))}`)
-    c.header('Cache-Control', 'public, max-age=3600')
-    c.header('Content-Type', 'text/plain; charset=UTF-8')
-
-    return new Response(await streamLlmsTxt(github), {
-      headers: c.res.headers,
-      status: 200,
     })
   })
   return app
