@@ -7,6 +7,9 @@ import { publicLog } from "./public-logs.ts";
 import { registerShutdownManager, shutdownWithError } from "./utils/shutdown.ts";
 import { expectServer, listen } from "./health.ts";
 
+// Shown by ps, top and btop in place of Node's `node-MainThread`.
+process.title = "minifolio";
+
 const parsed = parseArgs({
 	options: {
 		dev: {
