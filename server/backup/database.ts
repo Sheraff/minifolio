@@ -1,4 +1,4 @@
-import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readSync, unlinkSync, fsyncSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readSync, fsyncSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Readable, Writable } from 'node:stream'
@@ -75,18 +75,18 @@ export async function restoreDatabase(input: Readable, databasePath: string, mig
 	}
 
 	mkdirSync(dirname(databasePath), { recursive: true, mode: 0o700 })
-	const incoming = `${databasePath}.restore-${process.pid}.tmp`
-	try {
+	// Stage on the destination filesystem so linkSync can publish the verified file.
+	// Each attempt owns its directory, even if a previous restore was interrupted.
+	const report = await withTemporaryDirectory(async (directory) => {
+		const incoming = join(directory, 'incoming.sqlite')
 		await saveStream(input, incoming)
-		const report = await withTemporaryDirectory(async (directory) =>
-			verifyDatabaseFile(incoming, migrationsFolder, directory))
-		// A link, unlike a rename, fails rather than replace a file that appeared meanwhile.
+		const result = verifyDatabaseFile(incoming, migrationsFolder, directory)
+		// A link fails if another process created the destination during verification.
 		linkSync(incoming, databasePath)
-		syncPath(dirname(databasePath))
-		return report
-	} finally {
-		if (existsSync(incoming)) unlinkSync(incoming)
-	}
+		return result
+	}, dirname(databasePath))
+	syncPath(dirname(databasePath))
+	return report
 }
 
 /**

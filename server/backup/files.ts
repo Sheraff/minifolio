@@ -12,9 +12,9 @@ export function removeTemporaryDirectories() {
 	temporaryDirectories.clear()
 }
 
-/** Runs `task` with a new directory only this user can read, under `$TMPDIR`, and removes it after. */
-export async function withTemporaryDirectory<T>(task: (directory: string) => Promise<T> | T): Promise<T> {
-	const directory = mkdtempSync(join(tmpdir(), 'minifolio-backup-'))
+/** Runs `task` in a new private directory and removes it afterwards. */
+export async function withTemporaryDirectory<T>(task: (directory: string) => Promise<T> | T, parent = tmpdir()): Promise<T> {
+	const directory = mkdtempSync(join(parent, 'minifolio-backup-'))
 	temporaryDirectories.add(directory)
 	try {
 		return await task(directory)

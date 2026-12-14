@@ -174,6 +174,15 @@ test('verify reports payloads the app would refetch without failing', async () =
 	await expect(exportTo(live.path, exported)).resolves.toMatchObject({ stalePayloads: 1 })
 })
 
+test('a failed restore preserves temporary files from earlier attempts', async () => {
+	const target = join(directory, 'production.sqlite')
+	const leftover = `${target}.restore-${process.pid}.tmp`
+	writeFileSync(leftover, 'previous attempt')
+	await expect(restoreDatabase(Readable.from(['invalid']), target, migrationsFolder)).rejects.toThrow()
+	expect(readFileSync(leftover, 'utf8')).toBe('previous attempt')
+	expect(existsSync(target)).toBe(false)
+})
+
 test('restore refuses existing storage and leaves nothing behind on a bad input', async () => {
 	const target = join(directory, 'state', 'production.sqlite')
 	mkdirSync(join(directory, 'state'))
@@ -317,7 +326,11 @@ test('the command streams bytes on stdout, reports on stderr and fails with exit
 	expect(verifiedLogs.stderr.toString()).toMatch(/1 saved public log entries/)
 
 	expect(run(['verify-db', '--logs', 'x'], exported.stdout).status).toBe(1)
-	expect(run(['unknown']).status).toBe(1)
+	for (const command of ['unknown', 'constructor', 'toString', '__proto__']) {
+		const invalid = run([command])
+		expect(invalid.status).toBe(1)
+		expect(invalid.stderr.toString()).toContain('unknown command')
+	}
 	// Every temporary directory was removed.
 	expect(execFileSync('ls', ['-A', directory], { encoding: 'utf8' }).split('\n').filter((name) => name.startsWith('minifolio-backup-'))).toEqual([])
 })

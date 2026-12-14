@@ -69,7 +69,7 @@ async function main() {
 		'verify-db': [],
 		'verify-logs': [],
 	}
-	const options = allowed[command]
+	const options = Object.hasOwn(allowed, command) ? allowed[command] : undefined
 	if (!options) throw new Error(`unknown command ${command}\n${usage}`)
 	for (const option of Object.keys(values)) {
 		if (!options.includes(option)) throw new Error(`${command} does not take --${option}`)
