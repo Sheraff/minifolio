@@ -311,7 +311,10 @@ test('the command streams bytes on stdout, reports on stderr and fails with exit
 	writeHistory(join(directory, 'logs'), ['--init--'])
 	const logs = run(['export-logs'])
 	expect(logs.status).toBe(0)
-	expect(run(['verify-logs'], logs.stdout).status).toBe(0)
+	expect(logs.stderr.toString()).toBe('minifolio-backup: exported logs: 1 files, 0 directories\n')
+	const verifiedLogs = run(['verify-logs'], logs.stdout)
+	expect(verifiedLogs.status).toBe(0)
+	expect(verifiedLogs.stderr.toString()).toMatch(/1 saved public log entries/)
 
 	expect(run(['verify-db', '--logs', 'x'], exported.stdout).status).toBe(1)
 	expect(run(['unknown']).status).toBe(1)

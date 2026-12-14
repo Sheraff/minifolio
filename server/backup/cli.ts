@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util'
 import { defaultDatabasePath } from '../database/index.ts'
 import { exportDatabase, restoreDatabase, verifyDatabase, type DatabaseReport } from './database.ts'
 import { removeTemporaryDirectories } from './files.ts'
-import { exportLogs, verifyLogs, type LogsReport } from './logs.ts'
+import { exportLogs, verifyLogs, type LogsReport, type VerifiedLogsReport } from './logs.ts'
 
 // Two levels up both from server/backup/cli.ts and from the built dist/server/backup.js.
 const migrationsFolder = resolve(dirname(fileURLToPath(import.meta.url)), '../../drizzle')
@@ -106,10 +106,12 @@ function reportDatabase(action: string, report: DatabaseReport) {
 	)
 }
 
-function reportLogs(action: string, report: LogsReport) {
-	process.stderr.write(
-		`minifolio-backup: ${action} logs: ${report.files} files, ${report.directories} directories, `
-		+ (report.historyEntries === null ? 'no saved public log history' : `${report.historyEntries} saved public log entries`)
-		+ '\n',
-	)
+function reportLogs(action: string, report: LogsReport | VerifiedLogsReport) {
+	let history = ''
+	if ('historyEntries' in report) {
+		history = report.historyEntries === null
+			? ', no saved public log history'
+			: `, ${report.historyEntries} saved public log entries`
+	}
+	process.stderr.write(`minifolio-backup: ${action} logs: ${report.files} files, ${report.directories} directories${history}\n`)
 }

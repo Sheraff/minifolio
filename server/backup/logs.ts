@@ -12,6 +12,9 @@ const MAX_HISTORY_BYTES = 16 * 1024 * 1024
 export type LogsReport = {
 	files: number
 	directories: number
+}
+
+export type VerifiedLogsReport = LogsReport & {
 	/** Entries in the saved public log history, or null if the archive has none. */
 	historyEntries: number | null
 }
@@ -26,7 +29,7 @@ export async function exportLogs(directory: string, output: Writable) {
 		throw new Error(`${directory} does not exist`)
 	})
 	if (!stats.isDirectory()) throw new Error(`${directory} is not a directory`)
-	const report: LogsReport = { files: 0, directories: 0, historyEntries: null }
+	const report: LogsReport = { files: 0, directories: 0 }
 	await pipeline(Readable.from(tarEntries(directory, '', report)), output)
 	return report
 }
@@ -118,9 +121,9 @@ function checksum(header: Buffer) {
  * must be a regular file or folder at a relative path inside the archive, and
  * a saved public log history must be one the server can load.
  */
-export async function verifyLogs(input: AsyncIterable<Buffer | string>): Promise<LogsReport> {
+export async function verifyLogs(input: AsyncIterable<Buffer | string>): Promise<VerifiedLogsReport> {
 	const reader = new BlockReader(input)
-	const report: LogsReport = { files: 0, directories: 0, historyEntries: null }
+	const report: VerifiedLogsReport = { files: 0, directories: 0, historyEntries: null }
 	const seen = new Set<string>()
 
 	while (true) {
