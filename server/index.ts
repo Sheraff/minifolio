@@ -82,6 +82,9 @@ if (webPort.success) {
 		listen("web", server, port, onListenError("web", port));
 		publicLog("[root] http server started");
 	}
+	// Off unless METRICS_PORT is set. Never part of /api/health, never fatal.
+	const { startMetricsServer } = await import("./metrics.ts");
+	startMetricsServer(process.env, shutdownRoot);
 }
 
 if (fingerPort.success) {

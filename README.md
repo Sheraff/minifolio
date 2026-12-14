@@ -123,6 +123,39 @@ The health route for a container health check is `/api/health`.
 
 API responses are schema-validated. GitHub data is persisted in SQLite and refreshes daily; TanStack articles and lab projects are cached in memory and refresh hourly.
 
+## Metrics
+
+The web server process can expose `GET /metrics` in Prometheus text 0.0.4
+on a separate listener. It is off unless `METRICS_PORT` (1-65535) is set,
+and binds `127.0.0.1` unless `METRICS_HOST` is `::1` or `0.0.0.0`. It is
+never served on the public web port and is not part of `/api/health`. A bad
+setting or a port that cannot be bound logs a warning; the site keeps
+running.
+
+```bash
+METRICS_PORT=9464 pnpm start --port 3000
+```
+
+In a container, set `METRICS_HOST=0.0.0.0` and publish the port on the
+host's loopback only, for example `-p 127.0.0.1:9464:9464`. Never route it
+publicly.
+
+It covers the two in-memory caches only, `articles` (TanStack RSS) and
+`projects` (lab projects), not the GitHub data in SQLite. For each cache:
+
+- `<cache>_cache_last_success_timestamp_seconds`: Unix seconds of the last
+  successful refresh. Absent until the first one. A failed refresh that
+  serves the stale value does not move it.
+- `<cache>_cache_refresh_failures_total`: failed refresh attempts.
+- `<cache>_cache_refresh_in_progress`: 1 while a refresh is running.
+- `<cache>_cache_refresh_duration_seconds`: histogram of every attempt,
+  failures included, with buckets 0.1 to 30 seconds.
+
+A refresh is one upstream fetch: callers that wait on the same fetch count
+once, and each scheduled retry counts again. Counters start at zero with the
+process; `process_start_time_seconds` tells lifetimes apart. A scrape only
+reads these numbers: it never fetches, refreshes or extends a cache.
+
 ## Non-HTTP Entrypoints
 
 - Browser terminal: type on the portfolio page, then press Enter. Try `help`, `ls`, `portfolio`, `cat contact.txt`, `cat stack.txt`, or `git log`.
@@ -147,7 +180,8 @@ pnpm db:check
 ```
 
 Tests cover the browser/SSH terminal core, GitHub response transformations,
-rate-limit handling, adaptive query splitting, and SQLite snapshot persistence.
+rate-limit handling, adaptive query splitting, SQLite snapshot persistence,
+and the cache refresh metrics and their listener.
 
 ## Project Layout
 

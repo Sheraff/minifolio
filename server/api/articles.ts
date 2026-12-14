@@ -1,5 +1,6 @@
 import { publicLog } from '#server/public-logs.ts'
 import { createCachedFetcher } from '#server/utils/cache.ts'
+import { cacheStats } from '#server/metrics.ts'
 import { XMLParser } from 'fast-xml-parser'
 import * as v from 'valibot'
 
@@ -100,6 +101,7 @@ const loadTanstackArticles = createCachedFetcher<TanstackArticlesResponse>({
 	label: 'article RSS',
 	ttlMs: ONE_HOUR_MS,
 	fetch: fetchTanstackArticlesFromRss,
+	stats: cacheStats.articles,
 	onUpdate(data, previous) {
 		const prevCount = previous?.articles.length
 		if (prevCount !== undefined && data.articles.length > prevCount) {

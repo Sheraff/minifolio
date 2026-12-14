@@ -1,4 +1,5 @@
 import { publicLog } from "#server/public-logs.ts";
+import { refreshFinished, refreshStarted, type RefreshStats } from "#server/metrics.ts";
 
 const REFRESH_RETRY_MS = 5 * 60 * 1000;
 
@@ -12,11 +13,14 @@ export function createCachedFetcher<T>({
 	ttlMs,
 	fetch,
 	onUpdate,
+	stats,
 }: {
 	label: string;
 	ttlMs: number;
 	fetch: () => Promise<T>;
 	onUpdate?: (data: T, previous: T | undefined) => void;
+	/** Counts each fetch attempt once, however many callers share it. */
+	stats: RefreshStats;
 }) {
 	let cache: CachedValue<T> | undefined;
 	let pending: Promise<T> | undefined;
@@ -35,12 +39,20 @@ export function createCachedFetcher<T>({
 
 	async function refresh() {
 		const previous = cache?.data;
-		const data = await fetch();
-		onUpdate?.(data, previous);
+		const startedAt = refreshStarted(stats);
+		let data: T;
+		try {
+			data = await fetch();
+			onUpdate?.(data, previous);
+		} catch (error) {
+			refreshFinished(stats, startedAt, false);
+			throw error;
+		}
 		cache = {
 			data,
 			expiresAt: Date.now() + ttlMs,
 		};
+		refreshFinished(stats, startedAt, true);
 		scheduleRefresh(ttlMs + 1);
 		return data;
 	}
