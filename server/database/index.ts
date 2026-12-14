@@ -1,10 +1,21 @@
 import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { drizzle } from 'drizzle-orm/node-sqlite'
 import { migrate } from 'drizzle-orm/node-sqlite/migrator'
 
 export type Database = ReturnType<typeof drizzle>
+
+/** `MINIFOLIO_DATABASE_PATH`, or the file under `$XDG_STATE_HOME/minifolio`. */
+export function defaultDatabasePath(isDev: boolean) {
+	const stateRoot = process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state')
+	return process.env.MINIFOLIO_DATABASE_PATH ?? join(
+		stateRoot,
+		'minifolio',
+		isDev ? 'development.sqlite' : 'production.sqlite',
+	)
+}
 
 export function createDatabase(databasePath: string, migrationsFolder: string) {
 	if (databasePath !== ':memory:') {

@@ -17,27 +17,17 @@ import type { ShutdownScope } from "./utils/shutdown.ts";
 import { isIP } from "node:net";
 import { dirname, resolve } from "node:path";
 import { factory, type AppEnv } from "./factory.ts";
+import {
+	PUBLIC_LOG_HISTORY_FILE,
+	PUBLIC_LOG_HISTORY_VERSION,
+	persistedHistorySchema,
+} from "./public-logs-history.ts";
 
 let initialized = false;
 
 let pending = Promise.withResolvers<void>();
 
-const PUBLIC_LOG_HISTORY_VERSION = 2;
-const PUBLIC_LOG_HISTORY_PATH = resolve("logs/public-logs.json");
-
-const persistedHistorySchema = v.pipe(
-	v.string(),
-	v.parseJson(),
-	v.object({
-		version: v.literal(PUBLIC_LOG_HISTORY_VERSION),
-		firstId: v.pipe(
-			v.number(),
-			v.integer(),
-			v.maxValue(Number.MAX_SAFE_INTEGER),
-		),
-		entries: v.array(v.string()),
-	}),
-);
+const PUBLIC_LOG_HISTORY_PATH = resolve("logs", PUBLIC_LOG_HISTORY_FILE);
 
 type PersistedHistory = v.InferOutput<typeof persistedHistorySchema>;
 

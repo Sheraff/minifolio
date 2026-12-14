@@ -105,6 +105,70 @@ works with a read-only root filesystem. It needs:
 
 The health route for a container health check is `/api/health`.
 
+### Backups
+
+The image ships `dist/server/backup.js` (source in `server/backup/`), which
+exports and verifies the app's persisted state, one plain stream per file.
+Bytes go to stdout or come from stdin, reports and errors go to stderr, and
+any failure exits with status 1 (an export that fails may have written part of
+its output: keep a file only when the command succeeded). It runs as `node`
+next to the live server, with a read-only root filesystem, a writable `/tmp`
+for its private temporary files (removed when it exits) and no network.
+
+Run it with any non-interactive exec into the container, without a TTY, for
+example `hive shell --app minifolio --` or `podman exec -i <container>`:
+
+```bash
+exec="podman exec -i minifolio"
+$exec node dist/server/backup.js export-db > production.sqlite
+$exec node dist/server/backup.js verify-db < production.sqlite
+$exec node dist/server/backup.js export-logs > logs.tar
+$exec node dist/server/backup.js verify-logs < logs.tar
+```
+
+- `export-db [--database PATH]` copies the database (`MINIFOLIO_DATABASE_PATH`
+  by default) through a read-only connection, so every committed transaction is
+  in the copy, including those still in the WAL, and none in progress is. The
+  copy is a standalone SQLite file in rollback-journal mode, checked like
+  `verify-db` does before it is written out. The live database is never
+  migrated or written to.
+- `verify-db` checks a database export: a complete SQLite file in
+  rollback-journal mode, `PRAGMA integrity_check`, the app's tables, and on a
+  private copy, that this version's migrations apply and give exactly the
+  schema the server creates, and that every row can be read. Cached GitHub
+  payloads whose shape the app no longer accepts are counted, not refused: the
+  server fetches those again.
+- `export-logs [--logs DIR]` writes the folder the server keeps its public log
+  history in (`logs` in its working directory, `/app/logs` in the image) as a
+  plain tar, with relative paths, regular files and folders only. A link or any
+  other kind of file there stops the export.
+- `verify-logs` reads a logs archive without extracting it: entries must be
+  regular files or folders at relative paths, without `..`, and a
+  `public-logs.json` must be a history the server can load.
+
+The server writes `public-logs.json` only when it shuts down cleanly, so the
+logs export holds the history as of the last shutdown: events logged since the
+server last started are in memory only, and are not in any backup. Secrets
+(`/app/.env`, the SSH host key) and the built site are not exported. Handling
+secrets, packaging the files with a description (such as a `format.txt`),
+checksums and retention are left to the script that calls these commands.
+
+#### Restoring into empty storage
+
+With the server stopped and new, empty volumes for `/state` and `/app/logs`,
+run the image once without its server to restore each file. `restore-db`
+verifies its input before it writes anything and refuses to replace an
+existing database; extract the logs only once `verify-logs` accepted them:
+
+```bash
+run="podman run --rm -i --read-only --tmpfs /tmp --network none -v minifolio-state:/state -v minifolio-logs:/app/logs ghcr.io/sheraff/minifolio:main"
+$run node dist/server/backup.js restore-db < production.sqlite
+$run node dist/server/backup.js verify-logs < logs.tar && $run tar -xf - -C /app/logs < logs.tar
+```
+
+Then start the server as usual. It runs any migrations the restored database
+is missing when it starts.
+
 ## HTTP Routes
 
 - `/` serves the portfolio app.
@@ -147,7 +211,8 @@ pnpm db:check
 ```
 
 Tests cover the browser/SSH terminal core, GitHub response transformations,
-rate-limit handling, adaptive query splitting, and SQLite snapshot persistence.
+rate-limit handling, adaptive query splitting, SQLite snapshot persistence, and
+the backup exports and their verification.
 
 ## Project Layout
 

@@ -1,7 +1,6 @@
 import * as v from "valibot";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import { homedir } from "node:os";
 import path from "node:path";
 import { publicLog } from "./public-logs.ts";
 import { registerShutdownManager, shutdownWithError } from "./utils/shutdown.ts";
@@ -56,15 +55,10 @@ function onListenError(name: string, port: number) {
 
 if (webPort.success) {
 	const port = webPort.output;
-	const { createDatabase } = await import("./database/index.ts");
+	const { createDatabase, defaultDatabasePath } = await import("./database/index.ts");
 	const { createWebServer } = await import("./web.ts");
 	const serverDir = fileURLToPath(new URL(".", import.meta.url));
-	const stateRoot = process.env.XDG_STATE_HOME ?? path.join(homedir(), ".local", "state");
-	const databasePath = process.env.MINIFOLIO_DATABASE_PATH ?? path.join(
-		stateRoot,
-		"minifolio",
-		isDev ? "development.sqlite" : "production.sqlite",
-	);
+	const databasePath = defaultDatabasePath(isDev);
 	const migrationsFolder = path.resolve(serverDir, isDev ? "../drizzle" : "../../drizzle");
 	const database = createDatabase(databasePath, migrationsFolder);
 	const databaseScope = shutdownRoot.child("database", {

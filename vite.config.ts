@@ -58,8 +58,13 @@ export default defineConfig({
         copyPublicDir: false,
         target: 'node24',
         rolldownOptions: {
+          input: {
+            server: 'server/index.ts',
+            // The backup command shipped in the image, see README.
+            backup: 'server/backup/cli.ts',
+          },
           output: {
-            entryFileNames: 'server.js',
+            entryFileNames: '[name].js',
           },
         },
       }

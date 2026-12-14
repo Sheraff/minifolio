@@ -40,7 +40,8 @@ COPY package.json ./
 COPY drizzle ./drizzle
 # The files of the toy terminal, read by the SSH server.
 COPY fs ./fs
-# The built site and server, and the repository served for cloning.
+# The built site and server, the backup command (dist/server/backup.js, see
+# README), and the repository served for cloning.
 COPY --from=build /app/dist ./dist
 # While it runs, the server renders the home page and saves it as
 # dist/client/index.html. Nothing under /app can be written to in the
