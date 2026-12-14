@@ -1,5 +1,6 @@
 import { publicLog } from "#server/public-logs.ts"
 import { createCachedFetcher } from '#server/utils/cache.ts'
+import { cacheStats } from '#server/metrics.ts'
 import * as v from 'valibot'
 
 const projectsUrl = 'https://sheraff.github.io/vite-labs/projects.json'
@@ -52,6 +53,7 @@ const loadLabProjects = createCachedFetcher<LabProject[]>({
   label: 'code experiments',
   ttlMs: ONE_HOUR_MS,
   fetch: fetchLabProjectsFromApi,
+  stats: cacheStats.projects,
   onUpdate(data, previous) {
     const prevCount = previous?.length
     if (prevCount !== undefined && prevCount < data.length) {

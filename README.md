@@ -123,6 +123,27 @@ The health route for a container health check is `/api/health`.
 
 API responses are schema-validated. GitHub data is persisted in SQLite and refreshes daily; TanStack articles and lab projects are cached in memory and refresh hourly.
 
+## Metrics
+
+The web server serves Prometheus text 0.0.4 at `GET /internal/metrics`.
+Hive restricts `/internal/*` at the reverse proxy. Anyone with direct
+access to the web port can read the metrics, so keep that port on
+loopback or behind a firewall.
+
+The endpoint reports on two in-memory caches, `articles` (TanStack RSS)
+and `projects` (lab projects). Reading it never triggers a refresh.
+
+| Metric suffix | Meaning for each cache |
+| --- | --- |
+| `_cache_last_success_timestamp_seconds` | Unix time of the last successful refresh. Omitted until the first success. Serving a stale value leaves the timestamp unchanged. |
+| `_cache_refresh_failures_total` | Number of failed refresh attempts. |
+| `_cache_refresh_in_progress` | 1 during a refresh and 0 otherwise. |
+| `_cache_refresh_duration_seconds` | Histogram of all attempts, including failures, with finite buckets from 0.1 to 30 seconds. |
+
+Callers sharing a fetch count as one attempt. Each retry counts again.
+Counters start at zero with the process. Use `process_start_time_seconds`
+to distinguish restarts.
+
 ## Non-HTTP Entrypoints
 
 - Browser terminal: type on the portfolio page, then press Enter. Try `help`, `ls`, `portfolio`, `cat contact.txt`, `cat stack.txt`, or `git log`.
@@ -147,7 +168,8 @@ pnpm db:check
 ```
 
 Tests cover the browser/SSH terminal core, GitHub response transformations,
-rate-limit handling, adaptive query splitting, and SQLite snapshot persistence.
+rate-limit handling, adaptive query splitting, SQLite snapshot persistence,
+and the cache refresh metrics and their route.
 
 ## Project Layout
 
