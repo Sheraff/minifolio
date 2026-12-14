@@ -51,6 +51,7 @@ USER node
 # Web, SSH, finger, git. These are the ports inside the container; which ports
 # of the machine lead to them is decided where the container is started.
 EXPOSE 3000 2222 7979 9418
+LABEL dev.sheraff.hive.prometheus=":3000/internal/metrics"
 # The GitHub token is read from /app/.env when that file is there. The SSH
 # host key is expected at /app/.ssh_host_ed25519_key.
 CMD ["node", "--env-file-if-exists=.env", "dist/server/server.js", "--port", "3000", "--ssh", "2222", "--finger", "7979", "--git", "9418"]
