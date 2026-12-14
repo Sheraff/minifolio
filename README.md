@@ -129,8 +129,9 @@ The web server process can expose `GET /metrics` in Prometheus text 0.0.4
 on a separate listener. It is off unless `METRICS_PORT` (1-65535) is set,
 and binds `127.0.0.1` unless `METRICS_HOST` is `::1` or `0.0.0.0`. It is
 never served on the public web port and is not part of `/api/health`. A bad
-setting or a port that cannot be bound logs a warning; the site keeps
-running.
+setting, a port that cannot be bound, or a `METRICS_PORT` equal to the web,
+SSH, finger or git port logs a warning and leaves metrics off; the site
+keeps running.
 
 ```bash
 METRICS_PORT=9464 pnpm start --port 3000

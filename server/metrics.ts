@@ -114,14 +114,19 @@ const ALLOWED_HOSTS = ["127.0.0.1", "::1", "0.0.0.0"];
 
 /**
  * The listener's address, or why there is none. It is off without
- * METRICS_PORT. METRICS_HOST defaults to loopback; 0.0.0.0 is only for a
+ * METRICS_PORT, and off when METRICS_PORT is one of `appPorts`, the ports
+ * the site's own servers are configured on: those always win, whichever
+ * would bind first. METRICS_HOST defaults to loopback; 0.0.0.0 is only for a
  * container whose port is published on the host's loopback.
  */
-export function readMetricsConfig(env: NodeJS.ProcessEnv) {
+export function readMetricsConfig(env: NodeJS.ProcessEnv, appPorts: readonly number[] = []) {
 	const rawPort = env.METRICS_PORT;
 	if (rawPort === undefined || rawPort === "") return { enabled: false } as const;
 	const port = /^[1-9][0-9]{0,4}$/.test(rawPort) ? Number(rawPort) : 0;
 	if (port < 1 || port > 65535) return { enabled: false, error: "METRICS_PORT must be 1-65535" } as const;
+	if (appPorts.includes(port)) {
+		return { enabled: false, error: "METRICS_PORT must differ from the web, finger, SSH and git ports" } as const;
+	}
 	const host = env.METRICS_HOST || "127.0.0.1";
 	if (!ALLOWED_HOSTS.includes(host)) {
 		return { enabled: false, error: "METRICS_HOST must be 127.0.0.1, ::1 or 0.0.0.0" } as const;
@@ -130,11 +135,16 @@ export function readMetricsConfig(env: NodeJS.ProcessEnv) {
 }
 
 /**
- * Starts the metrics listener when METRICS_PORT is set. A bad setting or a
- * port that cannot be bound only logs a warning: the site keeps running.
+ * Starts the metrics listener when METRICS_PORT is set. A bad setting, a
+ * port in `appPorts` or a port that cannot be bound only logs a warning: the
+ * site keeps running.
  */
-export function startMetricsServer(env: NodeJS.ProcessEnv, parentScope: ShutdownScope): Server | undefined {
-	const config = readMetricsConfig(env);
+export function startMetricsServer(
+	env: NodeJS.ProcessEnv,
+	parentScope: ShutdownScope,
+	appPorts: readonly number[],
+): Server | undefined {
+	const config = readMetricsConfig(env, appPorts);
 	if (!config.enabled) {
 		if (config.error) console.warn(`[metrics] not started: ${config.error}`);
 		return undefined;

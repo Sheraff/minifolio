@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http'
+import { createServer as createTcpServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -11,12 +12,14 @@ import {
 	renderMetrics,
 	startMetricsServer,
 } from './metrics.ts'
+import { listen, resetHealth } from './health.ts'
 import { createCachedFetcher } from './utils/cache.ts'
 import { ShutdownScope } from './utils/shutdown.ts'
 
 const servers: Server[] = []
 afterEach(async () => {
 	vi.restoreAllMocks()
+	resetHealth()
 	await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))))
 })
 
@@ -130,17 +133,48 @@ test('the listener is opt-in, on loopback unless 0.0.0.0 is asked for', () => {
 	}
 })
 
+test('the listener yields to every configured app port', () => {
+	const appPorts = [3000, 7979, 2222, 9418]
+	for (const port of appPorts) {
+		for (const METRICS_HOST of [undefined, '::1', '0.0.0.0']) {
+			expect(readMetricsConfig({ METRICS_PORT: String(port), METRICS_HOST }, appPorts))
+				.toMatchObject({ enabled: false, error: expect.any(String) })
+		}
+	}
+	expect(readMetricsConfig({ METRICS_PORT: '9464' }, appPorts)).toEqual({ enabled: true, port: 9464, host: '127.0.0.1' })
+})
+
+test('on an app port it warns, starts nothing, and that app server still listens', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+	const root = new ShutdownScope('root')
+	const port = await listening(createServer())
+	await new Promise((resolve) => servers.pop()!.close(resolve))
+	// The order of server/index.ts: metrics starts before the finger, SSH and git servers listen.
+	for (const METRICS_HOST of ['127.0.0.1', '0.0.0.0']) {
+		expect(startMetricsServer({ METRICS_PORT: String(port), METRICS_HOST }, root, [3000, port])).toBeUndefined()
+	}
+	expect(warn).toHaveBeenCalledTimes(2)
+	expect(warn).toHaveBeenCalledWith('[metrics] not started: METRICS_PORT must differ from the web, finger, SSH and git ports')
+	const app = createTcpServer()
+	const fatal = vi.fn()
+	listen('finger', app, port, fatal)
+	await new Promise((resolve) => app.once('listening', resolve))
+	await new Promise((resolve) => setTimeout(resolve, 50))
+	expect(fatal).not.toHaveBeenCalled()
+	await new Promise((resolve) => app.close(resolve))
+})
+
 test('starts on loopback, closes with its scope, and a bad setting starts nothing', async () => {
 	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 	vi.spyOn(console, 'log').mockImplementation(() => {})
 	const root = new ShutdownScope('root')
-	expect(startMetricsServer({}, root)).toBeUndefined()
-	expect(startMetricsServer({ METRICS_PORT: '70000' }, root)).toBeUndefined()
+	expect(startMetricsServer({}, root, [])).toBeUndefined()
+	expect(startMetricsServer({ METRICS_PORT: '70000' }, root, [])).toBeUndefined()
 	expect(warn).toHaveBeenCalledTimes(1)
 
 	const free = await listening(createServer())
 	await new Promise((resolve) => servers.pop()!.close(resolve))
-	const server = startMetricsServer({ METRICS_PORT: String(free) }, root)!
+	const server = startMetricsServer({ METRICS_PORT: String(free) }, root, [3000])!
 	await new Promise((resolve) => server.once('listening', resolve))
 	expect(server.address()).toMatchObject({ address: '127.0.0.1', port: free })
 
@@ -154,7 +188,7 @@ test('a port that cannot be bound only warns', async () => {
 	const exit = vi.spyOn(process, 'exit')
 	const taken = await listening(createServer())
 	const root = new ShutdownScope('root')
-	const server = startMetricsServer({ METRICS_PORT: String(taken) }, root)!
+	const server = startMetricsServer({ METRICS_PORT: String(taken) }, root, [])!
 	await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(`[metrics] could not listen on 127.0.0.1:${taken}: EADDRINUSE`))
 	expect(server.listening).toBe(false)
 	expect(exit).not.toHaveBeenCalled()

@@ -40,6 +40,8 @@ const webPort = v.safeParse(portSchema, parsed.values.port ?? process.env.PORT);
 const fingerPort = v.safeParse(portSchema, parsed.values.finger);
 const sshPort = v.safeParse(portSchema, parsed.values.ssh);
 const gitPort = v.safeParse(portSchema, parsed.values.git);
+// The metrics listener never takes a port configured for one of these.
+const appPorts = [webPort, fingerPort, sshPort, gitPort].flatMap((port) => (port.success ? [port.output] : []));
 
 // /api/health answers "ok" only once all of these listen.
 if (webPort.success) expectServer("web");
@@ -82,9 +84,10 @@ if (webPort.success) {
 		listen("web", server, port, onListenError("web", port));
 		publicLog("[root] http server started");
 	}
-	// Off unless METRICS_PORT is set. Never part of /api/health, never fatal.
+	// Off unless METRICS_PORT is set, and off on any app port. Never part of
+	// /api/health, never fatal.
 	const { startMetricsServer } = await import("./metrics.ts");
-	startMetricsServer(process.env, shutdownRoot);
+	startMetricsServer(process.env, shutdownRoot, appPorts);
 }
 
 if (fingerPort.success) {
