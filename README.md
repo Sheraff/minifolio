@@ -125,37 +125,24 @@ API responses are schema-validated. GitHub data is persisted in SQLite and refre
 
 ## Metrics
 
-The web server process can expose `GET /metrics` in Prometheus text 0.0.4
-on a separate listener. It is off unless `METRICS_PORT` (1-65535) is set,
-and binds `127.0.0.1` unless `METRICS_HOST` is `::1` or `0.0.0.0`. It is
-never served on the public web port and is not part of `/api/health`. A bad
-setting, a port that cannot be bound, or a `METRICS_PORT` equal to the web,
-SSH, finger or git port logs a warning and leaves metrics off; the site
-keeps running.
+The web server serves Prometheus text 0.0.4 at `GET /internal/metrics`.
+Hive restricts `/internal/*` at the reverse proxy. Anyone with direct
+access to the web port can read the metrics, so keep that port on
+loopback or behind a firewall.
 
-```bash
-METRICS_PORT=9464 pnpm start --port 3000
-```
+The endpoint reports on two in-memory caches, `articles` (TanStack RSS)
+and `projects` (lab projects). Reading it never triggers a refresh.
 
-In a container, set `METRICS_HOST=0.0.0.0` and publish the port on the
-host's loopback only, for example `-p 127.0.0.1:9464:9464`. Never route it
-publicly.
+| Metric suffix | Meaning for each cache |
+| --- | --- |
+| `_cache_last_success_timestamp_seconds` | Unix time of the last successful refresh. Omitted until the first success. Serving a stale value leaves the timestamp unchanged. |
+| `_cache_refresh_failures_total` | Number of failed refresh attempts. |
+| `_cache_refresh_in_progress` | 1 during a refresh and 0 otherwise. |
+| `_cache_refresh_duration_seconds` | Histogram of all attempts, including failures, with finite buckets from 0.1 to 30 seconds. |
 
-It covers the two in-memory caches only, `articles` (TanStack RSS) and
-`projects` (lab projects), not the GitHub data in SQLite. For each cache:
-
-- `<cache>_cache_last_success_timestamp_seconds`: Unix seconds of the last
-  successful refresh. Absent until the first one. A failed refresh that
-  serves the stale value does not move it.
-- `<cache>_cache_refresh_failures_total`: failed refresh attempts.
-- `<cache>_cache_refresh_in_progress`: 1 while a refresh is running.
-- `<cache>_cache_refresh_duration_seconds`: histogram of every attempt,
-  failures included, with buckets 0.1 to 30 seconds.
-
-A refresh is one upstream fetch: callers that wait on the same fetch count
-once, and each scheduled retry counts again. Counters start at zero with the
-process; `process_start_time_seconds` tells lifetimes apart. A scrape only
-reads these numbers: it never fetches, refreshes or extends a cache.
+Callers sharing a fetch count as one attempt. Each retry counts again.
+Counters start at zero with the process. Use `process_start_time_seconds`
+to distinguish restarts.
 
 ## Non-HTTP Entrypoints
 
@@ -182,7 +169,7 @@ pnpm db:check
 
 Tests cover the browser/SSH terminal core, GitHub response transformations,
 rate-limit handling, adaptive query splitting, SQLite snapshot persistence,
-and the cache refresh metrics and their listener.
+and the cache refresh metrics and their route.
 
 ## Project Layout
 

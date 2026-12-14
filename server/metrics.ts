@@ -1,9 +1,8 @@
-// Cache refresh metrics in Prometheus text 0.0.4, on a private listener that
-// is off unless METRICS_PORT is set. A scrape only reads the numbers below:
-// it never loads, refreshes or extends a cache.
+// Cache refresh metrics in Prometheus text 0.0.4, served by the web server at
+// GET /internal/metrics. A scrape only reads the numbers below: it never
+// loads, refreshes or extends a cache.
 
-import { createServer, type Server } from "node:http";
-import type { ShutdownScope } from "./utils/shutdown.ts";
+import { factory } from "./factory.ts";
 
 /** Upper bounds, in seconds, of the refresh duration histogram. */
 const DURATION_BUCKETS = [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30] as const;
@@ -89,83 +88,16 @@ export function renderMetrics(caches: Record<string, RefreshStats> = cacheStats)
 	return lines.join("\n") + "\n";
 }
 
-export function createMetricsServer(caches: Record<string, RefreshStats> = cacheStats) {
-	const server = createServer((req, res) => {
-		if (req.url !== "/metrics") {
-			res.writeHead(404).end();
-		} else if (req.method !== "GET") {
-			res.writeHead(405, { Allow: "GET" }).end();
-		} else {
-			const body = renderMetrics(caches);
-			res.writeHead(200, {
-				"Content-Type": CONTENT_TYPE,
-				"Content-Length": Buffer.byteLength(body),
-				"Cache-Control": "no-store",
-			}).end(body);
-		}
-	});
-	server.headersTimeout = 5_000;
-	server.requestTimeout = 5_000;
-	server.maxConnections = 8;
-	return server;
-}
-
-const ALLOWED_HOSTS = ["127.0.0.1", "::1", "0.0.0.0"];
-
 /**
- * The listener's address, or why there is none. It is off without
- * METRICS_PORT, and off when METRICS_PORT is one of `appPorts`, the ports
- * the site's own servers are configured on: those always win, whichever
- * would bind first. METRICS_HOST defaults to loopback; 0.0.0.0 is only for a
- * container whose port is published on the host's loopback.
+ * GET /internal/metrics. Anyone who reaches it can read it: Hive's `/internal`
+ * path policy keeps it off the public site.
  */
-export function readMetricsConfig(env: NodeJS.ProcessEnv, appPorts: readonly number[] = []) {
-	const rawPort = env.METRICS_PORT;
-	if (rawPort === undefined || rawPort === "") return { enabled: false } as const;
-	const port = /^[1-9][0-9]{0,4}$/.test(rawPort) ? Number(rawPort) : 0;
-	if (port < 1 || port > 65535) return { enabled: false, error: "METRICS_PORT must be 1-65535" } as const;
-	if (appPorts.includes(port)) {
-		return { enabled: false, error: "METRICS_PORT must differ from the web, finger, SSH and git ports" } as const;
-	}
-	const host = env.METRICS_HOST || "127.0.0.1";
-	if (!ALLOWED_HOSTS.includes(host)) {
-		return { enabled: false, error: "METRICS_HOST must be 127.0.0.1, ::1 or 0.0.0.0" } as const;
-	}
-	return { enabled: true, port, host } as const;
-}
-
-/**
- * Starts the metrics listener when METRICS_PORT is set. A bad setting, a
- * port in `appPorts` or a port that cannot be bound only logs a warning: the
- * site keeps running.
- */
-export function startMetricsServer(
-	env: NodeJS.ProcessEnv,
-	parentScope: ShutdownScope,
-	appPorts: readonly number[],
-): Server | undefined {
-	const config = readMetricsConfig(env, appPorts);
-	if (!config.enabled) {
-		if (config.error) console.warn(`[metrics] not started: ${config.error}`);
-		return undefined;
-	}
-	const server = createMetricsServer();
-	const scope = parentScope.child("metrics server", {
-		close: () => {
-			server.close();
-			server.closeIdleConnections();
-		},
-		force: () => server.closeAllConnections(),
-	});
-	server.once("close", () => scope.done());
-	server.once("listening", () => {
-		console.log(`Metrics listening on ${config.host}:${config.port}`);
-	});
-	server.on("error", (error: NodeJS.ErrnoException) => {
-		if (server.listening) return;
-		console.warn(`[metrics] could not listen on ${config.host}:${config.port}: ${error.code ?? "error"}`);
-		scope.done();
-	});
-	server.listen(config.port, config.host);
-	return server;
+export function metrics(caches: Record<string, RefreshStats> = cacheStats) {
+	const app = factory.createApp();
+	// Hono answers HEAD with this handler, without the body.
+	app.get("/", (c) =>
+		c.body(renderMetrics(caches), 200, { "Content-Type": CONTENT_TYPE, "Cache-Control": "no-store" }),
+	);
+	app.all("/", (c) => c.body(null, 405, { Allow: "GET, HEAD" }));
+	return app;
 }

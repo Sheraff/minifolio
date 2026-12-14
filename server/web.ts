@@ -7,6 +7,7 @@ import { api } from "./api/index.ts";
 import { teapot } from "./teapot.ts";
 import { publicLogBroadcast } from "./public-logs.ts";
 import { uptime } from "./uptime.ts";
+import { metrics } from "./metrics.ts";
 import type { ShutdownScope } from "./utils/shutdown.ts";
 import type { Server } from "node:http";
 import type { Database } from "./database/index.ts";
@@ -80,6 +81,7 @@ export async function createWebServer(
 
 	app.route("/", llms(github));
 	app.route("/uptime", uptime());
+	app.route("/internal/metrics", metrics());
 	app.route("/api/brew", teapot());
 	app.route("/api", api(github));
 	app.route("/events", publicLogBroadcast(scope));
