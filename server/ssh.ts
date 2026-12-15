@@ -1,11 +1,7 @@
 // server/toy-ssh.ts
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import {
-	createInterface,
-	type AsyncCompleter,
-	type Interface as ReadlineInterface,
-} from "node:readline";
+import type { AsyncCompleter, Interface as ReadlineInterface } from "node:readline";
 import ssh from "ssh2";
 import {
 	autocomplete,
@@ -13,6 +9,7 @@ import {
 	executeTerminalCommand,
 } from "#client/sections/identity/terminal-core.ts";
 import { publicLog } from "./public-logs.ts";
+import { createSshReadline } from "./ssh-readline.ts";
 import type { ShutdownScope } from "./utils/shutdown.ts";
 
 const MAX_CONCURRENT = 10;
@@ -544,14 +541,7 @@ function interactiveStream(
 		);
 	};
 
-	const rl = createInterface({
-		input: stream,
-		output: stream,
-		terminal: true,
-		prompt: promptText(),
-		historySize: 1_000,
-		completer,
-	});
+	const rl = createSshReadline(stream, promptText(), completer);
 	enforceSshShellTimeouts(stream);
 
 	stream.write(helloMessage(username, info));
@@ -572,11 +562,6 @@ function interactiveStream(
 			}));
 	});
 
-	rl.on("SIGINT", () => {
-		clearReadlineInput(rl);
-		stream.write("^C\r\n");
-		rl.prompt();
-	});
 	rl.on("error", (error: Error) => {
 		publicLog(`[WARN] ssh readline error`);
 		console.warn("[ssh readline]", formatSshError(error));
@@ -612,11 +597,6 @@ async function executeReadlineCommand(
 			rl.prompt();
 		}
 	}
-}
-
-function clearReadlineInput(rl: ReadlineInterface) {
-	rl.write(null, { ctrl: true, name: "u" });
-	rl.write(null, { ctrl: true, name: "k" });
 }
 
 function updateTerminalSize(
