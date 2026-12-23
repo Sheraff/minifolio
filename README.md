@@ -117,7 +117,7 @@ The health route for a container health check is `/api/health`.
 - `/api/health` returns `{ "ok": true }`.
 - `/api/github/contributions` returns the GitHub contribution calendar for `sheraff`.
 - `/api/github/repositories` returns repositories `sheraff` has contributed to, excluding owned repositories.
-- `/api/articles/tanstack` returns Florian Pellet's TanStack RSS articles.
+- `/api/articles/tanstack` returns Florian Pellet's TanStack articles, read from the blog posts in the `TanStack/tanstack.com` repository.
 - `/api/projects` returns lab project metadata from `https://sheraff.github.io/vite-labs/projects.json`.
 - `/api/brew?drink=tea` returns `Steeping.`; `/api/brew?drink=coffee` returns HTTP `418`.
 
@@ -130,7 +130,7 @@ Hive restricts `/internal/*` at the reverse proxy. Anyone with direct
 access to the web port can read the metrics, so keep that port on
 loopback or behind a firewall.
 
-The endpoint reports on two in-memory caches, `articles` (TanStack RSS)
+The endpoint reports on two in-memory caches, `articles` (TanStack blog)
 and `projects` (lab projects). Reading it never triggers a refresh.
 
 | Metric suffix | Meaning for each cache |
