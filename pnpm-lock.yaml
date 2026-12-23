@@ -194,9 +194,6 @@ importers:
       drizzle-orm:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(sql.js@1.14.2)(valibot@1.6.0(typescript@7.0.2))
-      fast-xml-parser:
-        specifier: 5.12.1
-        version: 5.12.1
       hono:
         specifier: 5.0.0
         version: 5.0.0
@@ -212,6 +209,9 @@ importers:
       valibot:
         specifier: 1.6.0
         version: 1.6.0(typescript@7.0.2)
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: 26.6.11
