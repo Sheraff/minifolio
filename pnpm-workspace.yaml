@@ -1,17 +1,15 @@
 allowBuilds:
-   # vite
-   esbuild: true
-
    # ssh
    ssh2: true
 
-ignoredOptionalDependencies:
+# Optional native packages that are not installed.
+overrides:
    # ssh
-   - cpu-features
+   "cpu-features:optional": "-"
 
    # just-bash
-   - "@mongodb-js/zstd"
-   - "node-liblzma"
+   "@mongodb-js/zstd:optional": "-"
+   "node-liblzma:optional": "-"
 
 permissions:
   drizzle-kit:

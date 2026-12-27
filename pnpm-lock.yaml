@@ -181,6 +181,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  cpu-features:optional: '-'
+  '@mongodb-js/zstd:optional': '-'
+  node-liblzma:optional: '-'
+
 importers:
 
   .:
@@ -1506,11 +1511,6 @@ packages:
     resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
     engines: {node: '>= 14.6'}
     hasBin: true
-
-ignoredOptionalDependencies:
-  - cpu-features
-  - '@mongodb-js/zstd'
-  - node-liblzma
 
 snapshots:
 
