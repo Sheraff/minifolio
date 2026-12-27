@@ -5,11 +5,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { publicLog } from "./public-logs.ts";
 import type { ShutdownScope } from "./utils/shutdown.ts";
+import { guardSocket, limitConnections } from "./utils/sockets.ts";
 
 const MAX_CONCURRENT = 10;
 const INITIAL_REQUEST_TIMEOUT_MS = 5_000;
 const UPLOAD_PACK_IDLE_TIMEOUT_MS = 30_000;
 const UPLOAD_PACK_MAX_AGE_MS = 5 * 60_000;
+// Above the limits of the request and of upload-pack: only for what they miss.
+const CONNECTION_MAX_AGE_MS = UPLOAD_PACK_MAX_AGE_MS + 30_000;
 const ERROR_CLOSE_TIMEOUT_MS = 1_000;
 const MAX_FIRST_PACKET_BYTES = 4_096;
 const MAX_STDERR_LOG_BYTES = 2_048;
@@ -37,6 +40,7 @@ export function createGitServer(parentScope: ShutdownScope) {
 		close: () => void server.close(),
 	});
 	const server = createServer((socket) => {
+		guardSocket(socket, CONNECTION_MAX_AGE_MS);
 		if (serverScope.closing) {
 			socket.destroy();
 			return;
@@ -45,7 +49,7 @@ export function createGitServer(parentScope: ShutdownScope) {
 		handleGitSocket(socket, serverScope);
 	});
 
-	server.maxConnections = MAX_CONCURRENT;
+	limitConnections(server, "git", MAX_CONCURRENT);
 	server.on("error", (error: unknown) => {
 		publicLog(`[WARN] git server error`);
 		console.warn("[git]", formatError(error));

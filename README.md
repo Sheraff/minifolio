@@ -169,7 +169,8 @@ pnpm db:check
 
 Tests cover the browser/SSH terminal core, GitHub response transformations,
 rate-limit handling, adaptive query splitting, SQLite snapshot persistence,
-and the cache refresh metrics and their route.
+the cache refresh metrics and their route, and the connection limits of the
+SSH, git and finger servers.
 
 ## Project Layout
 

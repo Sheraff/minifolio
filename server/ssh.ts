@@ -1,5 +1,6 @@
 // server/toy-ssh.ts
 import { readFileSync, readdirSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
 import { join, relative, sep } from "node:path";
 import type { AsyncCompleter, Interface as ReadlineInterface } from "node:readline";
 import ssh from "ssh2";
@@ -11,12 +12,15 @@ import {
 import { publicLog } from "./public-logs.ts";
 import { createSshReadline } from "./ssh-readline.ts";
 import type { ShutdownScope } from "./utils/shutdown.ts";
+import { guardSocket, limitConnections } from "./utils/sockets.ts";
 
 const MAX_CONCURRENT = 10;
 const AUTH_TIMEOUT_MS = 10_000;
 const SESSION_TIMEOUT_MS = 3_000;
 const SSH_SHELL_IDLE_TIMEOUT_MS = 2 * 60_000;
 const SSH_SHELL_MAX_SESSION_AGE_MS = 15 * 60_000;
+// Above the limits of the handshake and of a shell: only for what they miss.
+const CONNECTION_MAX_AGE_MS = SSH_SHELL_MAX_SESSION_AGE_MS + 60_000;
 const UNSUPPORTED_SESSION_CLOSE_DELAY_MS = 1_000;
 const SSH_JAIL_WINDOW_MS = 5 * 60_000;
 const SSH_JAIL_FAILURE_LIMIT = 6;
@@ -44,6 +48,13 @@ type ReadlineTerminalStream = ssh.ServerChannel & {
 	rows?: number;
 };
 
+type SshConnection = {
+	socket: Socket;
+	/** Set once the peer has identified itself as an SSH client. */
+	client?: ssh.Connection;
+	handshakeTimeout: NodeJS.Timeout;
+};
+
 type SshJailEntry = {
 	failures: number;
 	windowStartedAt: number;
@@ -59,6 +70,8 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 
 	const connectionsByIp = new Map<string, number>();
 
+	const connections = new Map<string, SshConnection>();
+
 	const jailByIp = new Map<string, SshJailEntry>();
 	const jailCleanup = setInterval(
 		() => pruneSshJail(jailByIp),
@@ -72,7 +85,7 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 		},
 	});
 
-	const server = new ssh.Server(
+	const sshServer = new ssh.Server(
 		{
 			hostKeys: [hostKey],
 			algorithms: {
@@ -86,6 +99,9 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 			keepaliveCountMax: 10,
 		},
 		(client, info) => {
+			const connection = connections.get(connectionKey(info.ip, info.port));
+			if (connection) connection.client = client;
+
 			let acceptedAuth = false;
 			let connectionFailureRecorded = false;
 			const noteConnectionFailure = (reason: string, score = 1) => {
@@ -136,18 +152,15 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 					await childrenClosed;
 					if (!closed) client.end();
 				},
-				force: () => void client.end(),
+				force: () => void connection?.socket.destroy(),
 			});
 
 			let username = "";
-			const authTimeout = setTimeout(() => client.end(), AUTH_TIMEOUT_MS);
-			authTimeout.unref();
 
 			client.on("close", () => {
 				if (closed) return;
 				closed = true;
 				clientScope.done();
-				clearTimeout(authTimeout);
 				if (!acceptedAuth && !connectionFailureRecorded) {
 					noteConnectionFailure("pre-auth disconnect");
 				}
@@ -181,12 +194,21 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 
 			client.on("ready", () => {
 				let hasSession = false;
-				clearTimeout(authTimeout);
-				const sessionTimeout = setTimeout(
-					() => client.end(),
-					SESSION_TIMEOUT_MS,
-				);
-				sessionTimeout.unref();
+				clearTimeout(connection?.handshakeTimeout);
+
+				// A client is only here for a shell. Without one, before the first or
+				// after the last, it is soon disconnected.
+				let openShells = 0;
+				let noShellTimeout: NodeJS.Timeout | undefined;
+				const expectShell = () => {
+					clearTimeout(noShellTimeout);
+					if (closed || openShells > 0) return;
+					noShellTimeout = setTimeout(
+						() => client.end(),
+						SESSION_TIMEOUT_MS,
+					).unref();
+				};
+				expectShell();
 				client.once("close", () => {
 					if (hasSession) {
 						publicLog("[ssh] session terminated");
@@ -194,7 +216,7 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 						publicLog("[ssh] probe");
 						noteConnectionFailure("probe");
 					}
-					clearTimeout(sessionTimeout);
+					clearTimeout(noShellTimeout);
 				});
 				client.on("session", (accept, reject) => {
 					hasSession = true;
@@ -202,7 +224,7 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 						reject();
 						return;
 					}
-					clearTimeout(sessionTimeout);
+					expectShell();
 
 					const session = accept();
 					publicLog("[ssh] session started");
@@ -247,6 +269,8 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 						publicLog("[ssh] shell access granted");
 						const stream = accept();
 						shellStream = stream;
+						openShells++;
+						clearTimeout(noShellTimeout);
 
 						const streamScope = clientScope.child("ssh shell session", {
 							close: () => closeSshShell(stream),
@@ -255,6 +279,8 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 						stream.once("close", () => {
 							if (shellStream === stream) shellStream = undefined;
 							streamScope.done();
+							openShells--;
+							expectShell();
 							publicLog("[ssh] shell session terminated");
 						});
 
@@ -271,7 +297,35 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 			});
 		},
 	);
-	server.maxConnections = MAX_CONCURRENT;
+
+	// The sockets are accepted here and not by ssh2, which reports a connection
+	// only once the peer has sent its identification, and says nothing of a peer
+	// that never does or of one it refuses for lack of a free slot.
+	const server = createServer((socket) => {
+		guardSocket(socket, CONNECTION_MAX_AGE_MS);
+
+		const { remoteAddress, remotePort } = socket;
+		const key = connectionKey(remoteAddress, remotePort);
+		const connection: SshConnection = {
+			socket,
+			handshakeTimeout: setTimeout(() => {
+				if (connection.client) {
+					connection.client.end();
+					return;
+				}
+				console.log(`[ssh] no identification from ${remoteAddress}`);
+				socket.destroy();
+			}, AUTH_TIMEOUT_MS).unref(),
+		};
+		connections.set(key, connection);
+		socket.once("close", () => {
+			clearTimeout(connection.handshakeTimeout);
+			if (connections.get(key) === connection) connections.delete(key);
+		});
+
+		sshServer.injectSocket(socket);
+	});
+	limitConnections(server, "ssh", MAX_CONCURRENT);
 
 	server.on("error", (error: unknown) => {
 		publicLog(`[WARN] ssh server error`);
@@ -283,6 +337,10 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 	});
 
 	return server;
+}
+
+function connectionKey(ip: string | undefined, port: number | undefined) {
+	return `${ip} ${port}`;
 }
 
 function getActiveSshJail(jailByIp: Map<string, SshJailEntry>, ip: string) {
