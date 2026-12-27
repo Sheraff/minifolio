@@ -108,9 +108,7 @@ test('ssh keeps a client while its shell is open, and disconnects it after', asy
 	const { sockets, port } = await startSsh()
 	const { client, ready } = sshClient(port)
 	await ready
-	const shell = await new Promise<ssh.ClientChannel>((resolve, reject) => {
-		client.shell((error, stream) => error ? reject(error) : resolve(stream))
-	})
+	const shell = await openShell(client)
 	let output = ''
 	const closed = new Promise<void>((resolve) => shell.once('close', resolve))
 	shell.on('data', (chunk: Buffer) => { output += chunk })
@@ -131,6 +129,58 @@ test('ssh keeps a client while its shell is open, and disconnects it after', asy
 		await vi.advanceTimersByTimeAsync(500)
 		expect(sockets.size).toBe(0)
 	})
+})
+
+function openShell(client: ssh.Client) {
+	return new Promise<ssh.ClientChannel>((resolve, reject) => {
+		client.shell((error, stream) => error ? reject(error) : resolve(stream))
+	})
+}
+
+test.each([
+	['stops reading its output', false],
+	['is gone, so that nothing more can be sent to it', true],
+])('ssh disconnects a client that %s once its shell is idle', async (_, unreachable) => {
+	const { sockets, port } = await startSsh()
+	const { client, ready } = sshClient(port)
+	await ready
+	const shell = await openShell(client)
+	// More than the 2 MiB that ssh2 sends before the client reads any of it.
+	shell.pause()
+	const [socket] = sockets
+	const sent = socket.bytesWritten
+	shell.write('for i in 1 2 3 4 5; do seq 1 99999; done\r')
+	await vi.waitUntil(() => socket.bytesWritten - sent > 2 ** 21, { interval: 1 })
+	// The end of a socket that still has data to send never finishes.
+	if (unreachable) socket._final = () => {}
+
+	// The idle timeout, the one without a shell, and the time to close.
+	await vi.advanceTimersByTimeAsync(2 * 60_000 + 3_000)
+	await vi.waitFor(() => expect(socket.writableEnded).toBe(true))
+	await vi.advanceTimersByTimeAsync(5_000)
+	await vi.waitFor(() => expect(sockets.size).toBe(0))
+})
+
+test('ssh keeps a client whose other shell is still in use', async () => {
+	const { sockets, port } = await startSsh()
+	const { client, ready } = sshClient(port)
+	await ready
+	const idle = await openShell(client)
+	const used = await openShell(client)
+	idle.resume()
+	let output = ''
+	used.on('data', (chunk: Buffer) => { output += chunk })
+	const idleClosed = new Promise<void>((resolve) => idle.once('close', resolve))
+
+	await vi.advanceTimersByTimeAsync(90_000)
+	used.write('echo still here\r')
+	await vi.waitFor(() => expect(output).toMatch(/\nstill here/))
+	await vi.advanceTimersByTimeAsync(45_000)
+	await idleClosed
+	expect(sockets.size).toBe(1)
+	output = ''
+	used.write('echo and here\r')
+	await vi.waitFor(() => expect(output).toMatch(/\nand here/))
 })
 
 test('git frees the slot of a peer that never closes after its request is served', async () => {
