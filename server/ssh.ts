@@ -12,7 +12,7 @@ import {
 import { publicLog } from "./public-logs.ts";
 import { createSshReadline } from "./ssh-readline.ts";
 import type { ShutdownScope } from "./utils/shutdown.ts";
-import { guardSocket, limitConnections } from "./utils/sockets.ts";
+import { guardSocket, HALF_CLOSED_TIMEOUT_MS, limitConnections } from "./utils/sockets.ts";
 
 const MAX_CONCURRENT = 10;
 const AUTH_TIMEOUT_MS = 10_000;
@@ -203,10 +203,15 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 				const expectShell = () => {
 					clearTimeout(noShellTimeout);
 					if (closed || openShells > 0) return;
-					noShellTimeout = setTimeout(
-						() => client.end(),
-						SESSION_TIMEOUT_MS,
-					).unref();
+					noShellTimeout = setTimeout(() => {
+						client.end();
+						// A peer that is gone never receives what is still to be sent,
+						// and until then the socket does not close.
+						setTimeout(
+							() => connection?.socket.destroy(),
+							HALF_CLOSED_TIMEOUT_MS,
+						).unref();
+					}, SESSION_TIMEOUT_MS).unref();
 				};
 				expectShell();
 				client.once("close", () => {
@@ -271,6 +276,13 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 						shellStream = stream;
 						openShells++;
 						clearTimeout(noShellTimeout);
+						let shellOpen = true;
+						const shellEnded = () => {
+							if (!shellOpen) return;
+							shellOpen = false;
+							openShells--;
+							expectShell();
+						};
 
 						const streamScope = clientScope.child("ssh shell session", {
 							close: () => closeSshShell(stream),
@@ -279,8 +291,7 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 						stream.once("close", () => {
 							if (shellStream === stream) shellStream = undefined;
 							streamScope.done();
-							openShells--;
-							expectShell();
+							shellEnded();
 							publicLog("[ssh] shell session terminated");
 						});
 
@@ -291,6 +302,7 @@ export function createSshServer(isDev: boolean, parentScope: ShutdownScope) {
 							terminalFiles,
 							terminalSize,
 							isDev,
+							shellEnded,
 						);
 					});
 				});
@@ -427,7 +439,15 @@ function closeSshShell(stream: ssh.ServerChannel) {
 	stream.destroy();
 }
 
-function enforceSshShellTimeouts(stream: ssh.ServerChannel) {
+/**
+ * Closes the shell when it is idle or too old, and calls `onExpired` right
+ * away: the stream itself only closes once the client has read all its output,
+ * which it may never do.
+ */
+function enforceSshShellTimeouts(
+	stream: ssh.ServerChannel,
+	onExpired: () => void,
+) {
 	let idleTimeout: NodeJS.Timeout | undefined;
 	let expired = false;
 	let cleanedUp = false;
@@ -451,6 +471,7 @@ function enforceSshShellTimeouts(stream: ssh.ServerChannel) {
 		if (expired) return;
 		expired = true;
 		cleanup();
+		onExpired();
 		if (stream.closed || stream.destroyed) return;
 
 		publicLog(`[ssh] shell ${reason}`);
@@ -557,6 +578,7 @@ function interactiveStream(
 	terminalFiles: Record<string, string>,
 	terminalSize: TerminalSize,
 	isDev: boolean,
+	onExpired: () => void,
 ) {
 	handleStreamError(stream);
 	applyTerminalSize(stream, terminalSize);
@@ -600,7 +622,7 @@ function interactiveStream(
 	};
 
 	const rl = createSshReadline(stream, promptText(), completer);
-	enforceSshShellTimeouts(stream);
+	enforceSshShellTimeouts(stream, onExpired);
 
 	stream.write(helloMessage(username, info));
 	stream.write("\r\n");
