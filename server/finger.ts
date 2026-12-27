@@ -1,6 +1,7 @@
 import { createServer } from 'node:net'
 import { publicLog } from "./public-logs.ts";
 import type { ShutdownScope } from './utils/shutdown.ts';
+import { limitConnections } from './utils/sockets.ts';
 
 type Values = {
 	addr: string
@@ -106,7 +107,7 @@ export function createFingerServer(parentScope: ShutdownScope) {
 			console.error('Socket error:', error)
 		})
 	})
-	server.maxConnections = 5
+	limitConnections(server, 'finger', 5)
 	server.on('error', (error) => {
 		publicLog(`[WARN] finger server error`);
 		console.warn('[finger]', error)
