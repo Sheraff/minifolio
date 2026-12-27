@@ -1,9 +1,9 @@
 # The image the site runs from: the built app, the packages it loads when it
 # runs, and git. Node and pnpm are the versions package.json names.
 
-FROM docker.io/library/node:26.14.0-alpine AS pnpm
+FROM docker.io/library/node:26.15.1-alpine AS pnpm
 # Node 26 no longer brings corepack, so pnpm is installed by name.
-RUN npm install --global pnpm@12.26.0
+RUN npm install --global pnpm@12.31.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
@@ -23,7 +23,7 @@ RUN pnpm build
 FROM pnpm AS packages
 RUN pnpm install --frozen-lockfile --prod
 
-FROM docker.io/library/node:26.14.0-alpine
+FROM docker.io/library/node:26.15.1-alpine
 # The git server answers a clone by running `git upload-pack`.
 RUN apk add --no-cache git
 ENV NODE_ENV=production
