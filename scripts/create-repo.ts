@@ -616,9 +616,9 @@ function isAncestor(
 function groupRefsByOid(refs: RepoRef[]) {
 	const map = new Map<string, RenderRef[]>();
 	for (const ref of [...refs].sort(compareRefs)) {
-		const group = map.get(ref.oid) ?? [];
-		group.push({ type: ref.type, name: ref.name });
-		map.set(ref.oid, group);
+		map
+			.getOrInsertComputed(ref.oid, () => [])
+			.push({ type: ref.type, name: ref.name });
 	}
 	return map;
 }
@@ -792,9 +792,7 @@ function createEdges(
 
 	for (const item of commits) {
 		const branchKey = createBranchGroupKey(item);
-		const branchCommits = commitsByBranch.get(branchKey) ?? [];
-		branchCommits.push(item);
-		commitsByBranch.set(branchKey, branchCommits);
+		commitsByBranch.getOrInsertComputed(branchKey, () => []).push(item);
 	}
 
 	for (const branchCommits of commitsByBranch.values()) {
